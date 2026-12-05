@@ -6,6 +6,24 @@ import path from "node:path";
 
 const execAsync = promisify(exec);
 
+/**
+ * The OS bridge runs shell commands and reads/writes files on the machine that
+ * hosts the server. That is only safe on the user's own computer (`npm run dev`
+ * via Start-Jarvis / the desktop app). On a public deployment (Netlify, Vercel,
+ * any Lambda-style runtime) it would let anyone on the internet execute code on
+ * the server, so it is disabled there.
+ */
+function isHostedDeployment(): boolean {
+  const env = process.env;
+  if (env.NETLIFY_DEV === "true") return false; // `netlify dev` on the user's own machine
+  return Boolean(
+    env.NETLIFY || env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME || env.LAMBDA_TASK_ROOT,
+  );
+}
+
+const HOSTED_MESSAGE =
+  "Device Bridge is only available when JARVIS runs locally on your computer (npm run dev). It is disabled on the hosted website for security.";
+
 // Allowed safe applications for instant launcher
 const APP_SHORTCUTS: Record<string, { cmd: string; name: string }> = {
   vscode: { cmd: "code .", name: "Visual Studio Code" },
@@ -21,6 +39,12 @@ const APP_SHORTCUTS: Record<string, { cmd: string; name: string }> = {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const hosted = isHostedDeployment();
+
+    if (hosted && body?.action !== "status") {
+      return NextResponse.json({ error: HOSTED_MESSAGE }, { status: 403 });
+    }
+
     const { action, appName, command, cwd = "d:\\Team of Vishwajeet", filePath, fileContent } = body;
 
     // 1. Launch local PC/Laptop application
@@ -89,6 +113,7 @@ export async function POST(req: NextRequest) {
         nodeVersion: process.version,
         uptime: process.uptime(),
         availableShortcuts: Object.keys(APP_SHORTCUTS),
+        bridgeEnabled: !hosted,
       });
     }
 
@@ -106,5 +131,6 @@ export async function GET() {
     nodeVersion: process.version,
     uptime: process.uptime(),
     availableShortcuts: Object.keys(APP_SHORTCUTS),
+    bridgeEnabled: !isHostedDeployment(),
   });
 }
